@@ -20,7 +20,7 @@ so explorers, wallets and indexers read it from global state without calling the
 
 The standard fixes the entry points, the storage layout, the events and the error codes, and
 leaves the authorization policy to the implementation. A reference implementation ships in
-[Odra 2.10](https://github.com/odradev/odra/tree/release/2.10.0/modules/src/dapp).
+[Odra 2.11](https://github.com/odradev/odra/tree/2.11.0/modules/src/dapp).
 
 ## Motivation
 
@@ -307,10 +307,15 @@ Member:
 |------------|---------|-------|
 | `registry` | `Key`   | The registry the contract belongs to. |
 
-An absent item means "not set": an empty string for a metadata field, an empty list for
-`contracts` and `registrars`, no registry for `registry`. A registry creates the dictionary at
-installation, so its `__dapp` named key exists before anything is added. A member creates it on
-its first write of `registry`.
+A registry must create the dictionary and store `contracts` and `registrars`, as empty lists, at
+installation. An existing contract that becomes a registry does so in the upgrade that adds the
+interface, and a registry that already has the lists keeps them. The items therefore tell the two
+roles apart from the first block on: a registry has `contracts`, a member has `registry`. A member
+creates the dictionary on its first write of `registry`.
+
+An absent metadata item means an empty string, an absent `registry` item means no registry. Tools
+should also read an absent `contracts` or `registrars` item as an empty list: registries built
+with Odra 2.10.0 store the lists only when the first contract is added.
 
 The `__dapp` name follows the Casper Event Standard's `__events`, `__events_length` and
 `__events_schema`: a reserved, double-underscored named key kept apart from the contract's own
@@ -358,7 +363,8 @@ standard. The authorization layer keeps its own codes; the reference implementat
 
 ### Reading a dapp from global state
 
-A tool detects a compliant contract by the `__dapp` named key and reads the items it needs with a
+A tool detects a compliant contract by the `__dapp` named key, tells a registry (it has the
+`contracts` item) from a member (it has the `registry` item), and reads the items it needs with a
 dictionary query:
 
 ```
@@ -380,18 +386,20 @@ casper-client get-dictionary-item \
 
 ### Reference implementation
 
-Odra 2.10 ships the standard as `odra_modules::dapp`
-([source](https://github.com/odradev/odra/tree/release/2.10.0/modules/src/dapp),
+Odra ships the standard as `odra_modules::dapp` since 2.10, and stores the empty lists at
+installation since 2.10.1
+([source](https://github.com/odradev/odra/tree/2.11.0/modules/src/dapp),
 [PR odradev/odra#677](https://github.com/odradev/odra/pull/677),
 [tutorial](https://odra.dev/docs/tutorials/dapp-registry)):
 
 - `DappRegistryBase` and `DappContractBase`: storage and logic of a registry and of a member. The
   read-only functions are entry points; the state-changing ones are plain methods with no caller
-  check, guarded by the composing contract.
+  check, guarded by the composing contract. `DappRegistryBase::init` creates the dictionary with
+  the two empty lists; the composing contract calls it from its `init` or `upgrade`.
 - `OwnedDappRegistry`: `DappRegistryBase` composed with `Ownable`, implementing the policy of the
   authorization table.
 - `DappRegistry` and `DappContract`: the traits used to call a registry or a member by address.
-- [`examples/src/factory/dapp.rs`](https://github.com/odradev/odra/blob/release/2.10.0/examples/src/factory/dapp.rs):
+- [`examples/src/factory/dapp.rs`](https://github.com/odradev/odra/blob/2.11.0/examples/src/factory/dapp.rs):
   a factory-created counter and a spawner registered as a registrar, tested on OdraVM and the
   Casper VM.
 
@@ -426,6 +434,9 @@ Odra 2.10 ships the standard as `odra_modules::dapp`
 - **Whole lists, not indexed items.** A `contracts_length` plus `contracts_0..n` layout scales
   further but needs `n + 1` reads in every tool. Dapps are small in practice; pagination is left
   to an extension.
+- **Lists stored at installation.** If the lists appeared only with the first member, a registry
+  without members would look like any contract with an empty `__dapp` dictionary, and an indexer
+  scanning for registries would miss it until something was added.
 - **Registrars, not more owners.** The owner is the governance key; a registrar is a contract
   trusted only to add. A narrow right (add, but not registrars, and not remove) limits what a bug
   in it can do.
@@ -477,7 +488,7 @@ Not doing this leaves every explorer and wallet with its own off-chain grouping,
 
 [unresolved-questions]: #unresolved-questions
 
-None at the time of writing. The interface is implemented and released in Odra 2.10; the design
+None at the time of writing. The interface is implemented and released in Odra 2.11; the design
 questions raised while drafting, and how they were settled, are recorded under
 [Rationale and alternatives](#rationale-and-alternatives).
 
